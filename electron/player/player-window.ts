@@ -23,9 +23,7 @@ export class PlayerWindow {
 
   open(request: PlaybackRequest): void {
     log('info', 'Player', `Open video ${request.videoId} in a playlist of ${request.playlistIds.length}`);
-    if (this.window) this.bringToFront(this.window);
-    const window = this.window ?? this.createWindow();
-
+    const window = this.present();
     // A renderer still loading cannot receive events yet; it pulls the pending request once mounted.
     if (window.webContents.isLoading()) {
       this.pendingRequest = request;
@@ -34,9 +32,9 @@ export class PlayerWindow {
     }
   }
 
-  /** Opens the window ahead of its first request, so its renderer boots alongside the library's instead of after it. */
+  /** Shows the player ahead of its first request, so its renderer boots alongside the library's instead of after it. */
   prepare(): void {
-    if (!this.window) this.createWindow();
+    this.present();
   }
 
   returnToLibrary(): void {
@@ -52,17 +50,18 @@ export class PlayerWindow {
     return request;
   }
 
-  private bringToFront(window: BrowserWindow): void {
+  // Shown directly rather than from 'ready-to-show', which Windows sometimes never fires; see LibraryWindow.
+  private present(): BrowserWindow {
+    const window = this.window ?? this.createWindow();
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
     this.libraryWindow.hide();
+    return window;
   }
 
   private createWindow(): BrowserWindow {
     const window = createAppWindow(PLAYER_WINDOW_CHROME);
-    // Waits for the first paint, so the library never hides onto an empty desktop.
-    window.once('ready-to-show', () => this.bringToFront(window));
     window.on('closed', () => {
       this.window = null;
       this.pendingRequest = null;

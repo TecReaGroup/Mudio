@@ -15,12 +15,13 @@ const LIBRARY_WINDOW_CHROME: AppWindowChrome = {
 /**
  * The single library window. Closing it, or playing a video, hides it while the app waits in the tray; the player's back
  * button, the tray icon or launching Mudio again brings it back. Only quitting from the tray really closes it.
+ *
+ * NOTE: Shown directly, never from 'ready-to-show': on Windows that event sometimes never fires at cold start, which left
+ * the first launch hidden in the tray. The window background matches the page canvas, so showing before paint cannot flash.
  */
 export class LibraryWindow {
   private window: BrowserWindow | null = null;
   private pendingVideoId: string | null = null;
-  // Also stops a library created for a launch video from appearing on its first paint.
-  private isWaitingInTray = false;
   private isAppQuitting = false;
 
   constructor() {
@@ -29,19 +30,14 @@ export class LibraryWindow {
 
   /** Brings the library to the front, opening it if needed. */
   present(): void {
-    this.isWaitingInTray = false;
-    if (!this.window) {
-      this.window = this.createWindow();
-      return;
-    }
-    if (this.window.isMinimized()) this.window.restore();
-    this.window.show();
-    this.window.focus();
+    const window = this.window ?? this.createWindow();
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
   }
 
   /** Steps aside for the player; a closed library stays closed. */
   hide(): void {
-    this.isWaitingInTray = true;
     this.window?.hide();
   }
 
@@ -49,19 +45,15 @@ export class LibraryWindow {
     return this.window !== null;
   }
 
-  /** Hands an OS-opened video to the library, which builds its queue and starts the player. */
+  /** Hands an OS-opened video to the library, which builds its queue and starts the player; a new library stays hidden. */
   openVideo(videoId: string): void {
-    if (!this.window) {
-      // The player is about to take the front, so the library never needs to appear.
-      this.isWaitingInTray = true;
-      this.window = this.createWindow();
-    }
+    const window = this.window ?? this.createWindow();
     // A renderer still loading cannot receive events yet; it pulls the pending id once mounted.
-    if (this.window.webContents.isLoading()) {
+    if (window.webContents.isLoading()) {
       this.pendingVideoId = videoId;
       return;
     }
-    this.window.webContents.send(IPC_CHANNEL.launchOpenVideo, videoId);
+    window.webContents.send(IPC_CHANNEL.launchOpenVideo, videoId);
   }
 
   takePendingVideoId(): string | null {
@@ -73,9 +65,6 @@ export class LibraryWindow {
   private createWindow(): BrowserWindow {
     log('info', 'Window', 'Open library window');
     const window = createAppWindow(LIBRARY_WINDOW_CHROME);
-    window.once('ready-to-show', () => {
-      if (!this.isWaitingInTray) window.show();
-    });
     window.on('close', event => {
       if (this.isAppQuitting) return;
       event.preventDefault();
@@ -87,6 +76,7 @@ export class LibraryWindow {
       this.window = null;
       this.pendingVideoId = null;
     });
+    this.window = window;
     return window;
   }
 }
