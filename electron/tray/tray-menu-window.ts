@@ -1,4 +1,4 @@
-import { screen, type Rectangle } from 'electron';
+import { app, screen, type Rectangle } from 'electron';
 import { TRAY_MENU_VIEW_HASH } from '../../src/shared/contract/mudio-contract';
 import { log } from '../log/logger';
 import { createRendererWindow } from '../window/app-window';
@@ -34,7 +34,14 @@ export class TrayMenuWindow {
     // above or below it depending on timing. 'pop-up-menu' stays above the taskbar and its tray overflow flyout.
     this.window.setAlwaysOnTop(true, 'pop-up-menu');
     this.conceal();
-    this.window.once('ready-to-show', () => this.window.showInactive());
+    // NOTE: Windows lets a freshly launched app take the foreground only once. Showing this window first spends that
+    // grant, and the library then opens behind other windows, merely flashing on the taskbar. So wait for the first
+    // real window to take focus; if that never happens, openBeside() shows the menu itself.
+    const isPainted = new Promise<void>(resolve => this.window.once('ready-to-show', () => resolve()));
+    const isAppFocused = new Promise<void>(resolve => app.once('browser-window-focus', () => resolve()));
+    void Promise.all([isPainted, isAppFocused]).then(() => {
+      if (!this.window.isVisible()) this.window.showInactive();
+    });
     // Behaves like a native menu: clicking anywhere else or pressing Escape dismisses it.
     this.window.on('blur', () => this.close());
     this.window.webContents.on('before-input-event', (_event, input) => {
