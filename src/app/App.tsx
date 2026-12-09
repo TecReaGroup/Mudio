@@ -27,6 +27,11 @@ function AppShell() {
   const recentTitle = useMessage().library.sectionTitle.recent;
   const [route, setRoute] = useState<AppRoute>({ page: 'home', section: 'all' });
 
+  // Mounts only after settings and library arrive, so this marks when the page stops being a blank canvas.
+  useEffect(() => {
+    log('debug', 'Startup', `Library view rendered ${Math.round(performance.now())} ms after navigation`);
+  }, []);
+
   // Main window only: the player window shares the library and would capture the same posters twice.
   usePosterBackfill(videos);
 

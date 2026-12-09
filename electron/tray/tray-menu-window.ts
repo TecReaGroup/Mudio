@@ -1,4 +1,4 @@
-import { app, screen, type Rectangle } from 'electron';
+import { app, BrowserWindow, screen, type Rectangle } from 'electron';
 import { TRAY_MENU_VIEW_HASH } from '../../src/shared/contract/mudio-contract';
 import { log } from '../log/logger';
 import { createRendererWindow } from '../window/app-window';
@@ -36,9 +36,11 @@ export class TrayMenuWindow {
     this.conceal();
     // NOTE: Windows lets a freshly launched app take the foreground only once. Showing this window first spends that
     // grant, and the library then opens behind other windows, merely flashing on the taskbar. So wait for the first
-    // real window to take focus; if that never happens, openBeside() shows the menu itself.
+    // real window to take focus, which has usually happened already; if it never does, openBeside() shows the menu itself.
     const isPainted = new Promise<void>(resolve => this.window.once('ready-to-show', () => resolve()));
-    const isAppFocused = new Promise<void>(resolve => app.once('browser-window-focus', () => resolve()));
+    const isAppFocused = BrowserWindow.getFocusedWindow()
+      ? Promise.resolve()
+      : new Promise<void>(resolve => app.once('browser-window-focus', () => resolve()));
     void Promise.all([isPainted, isAppFocused]).then(() => {
       if (!this.window.isVisible()) this.window.showInactive();
     });

@@ -22,13 +22,17 @@ function createTrayIcon(): NativeImage {
 /** Puts Mudio in the notification area: click to show the library, right-click for the menu. */
 export function createAppTray(libraryWindow: LibraryWindow): Tray {
   const tray = new Tray(createTrayIcon());
-  const menu = new TrayMenuWindow();
+  // NOTE: The menu runs a full renderer of its own. Booting it alongside the library made cold starts on Windows show
+  // the bare window background for seconds, so it waits for the library page; a right-click before that creates it.
+  let menu: TrayMenuWindow | null = null;
+  const ensureMenu = () => (menu ??= new TrayMenuWindow());
+  void libraryWindow.firstLoad.then(ensureMenu);
   tray.setToolTip(app.getName());
   tray.on('click', () => libraryWindow.present());
-  tray.on('right-click', () => menu.openBeside(tray.getBounds()));
+  tray.on('right-click', () => ensureMenu().openBeside(tray.getBounds()));
 
   ipcMain.on(IPC_CHANNEL.trayMenuOpenLibrary, () => {
-    menu.close();
+    menu?.close();
     libraryWindow.present();
   });
   ipcMain.on(IPC_CHANNEL.trayMenuQuit, () => {

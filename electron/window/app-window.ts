@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, type BrowserWindowConstructorOptions } from 'electron';
+import { log } from '../log/logger';
 
 // Transparent so the caption buttons sit on whatever surface is beneath them.
 const CAPTION_OVERLAY_COLOR = '#00000000';
@@ -59,6 +60,11 @@ export function createRendererWindow(options: Omit<BrowserWindowConstructorOptio
   // Dropping a file outside the drop zone would otherwise navigate away from the app.
   window.webContents.on('will-navigate', (event, url) => {
     if (url !== window.webContents.getURL()) event.preventDefault();
+  });
+
+  const createdAt = performance.now();
+  window.webContents.once('did-finish-load', () => {
+    log('debug', 'Window', `Renderer ${viewHash || 'library'} loaded in ${Math.round(performance.now() - createdAt)} ms`);
   });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;

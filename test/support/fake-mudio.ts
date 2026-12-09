@@ -52,6 +52,9 @@ function createFakeApi(options: FakeMudioOptions) {
       editPlaylists: vi.fn<MudioApi['libraryFolder']['editPlaylists']>(async () => undefined),
       rescan: vi.fn<MudioApi['libraryFolder']['rescan']>(async () => undefined),
     },
+    media: {
+      keyframeTimes: vi.fn<MudioApi['media']['keyframeTimes']>(async () => []),
+    },
     setting: {
       load: vi.fn<MudioApi['setting']['load']>(async () => options.setting ?? buildSetting()),
       save: vi.fn<MudioApi['setting']['save']>(async () => undefined),

@@ -5,6 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="./icon.png" />
     <title>Mudio</title>
+    <!--
+      Boot skeleton: plain HTML painted before the bundle loads, so a slow cold start shows the library's title bar
+      instead of a bare canvas. React replaces it on its first render. Values mirror src/shared/ui/browse-shell.tsx.
+    -->
+    <style>
+      .boot-skeleton { position: fixed; inset: 0; background: #e5e4e0; font-family: system-ui, sans-serif; }
+      .boot-skeleton-bar {
+        display: flex; align-items: center; gap: 10px; height: 56px; box-sizing: border-box;
+        padding-left: 20px; border-bottom: 1px solid rgb(111 111 111 / 0.2); -webkit-app-region: drag;
+      }
+      .boot-skeleton-bar img { width: 28px; height: 28px; }
+      .boot-skeleton-bar span { font-size: 15px; line-height: 20px; font-weight: 600; color: #1d1d1d; }
+    </style>
   </head>
-  <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+  <body>
+    <div id="root">
+      <div class="boot-skeleton">
+        <div class="boot-skeleton-bar"><img src="./icon.png" alt="" draggable="false" /><span>Mudio</span></div>
+      </div>
+    </div>
+    <script>
+      // Player and tray menu views paint their own surfaces; the library skeleton would flash on them.
+      if (location.hash) document.getElementById('root').replaceChildren();
+      // Matches --titlebar-inset-start on macOS, where the traffic lights sit at the left.
+      else if (navigator.userAgent.includes('Mac')) document.querySelector('.boot-skeleton-bar').style.paddingLeft = '80px';
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

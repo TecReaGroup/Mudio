@@ -24,6 +24,16 @@ Object.defineProperty(HTMLMediaElement.prototype, 'play', { configurable: true, 
 Object.defineProperty(HTMLMediaElement.prototype, 'pause', { configurable: true, value: () => undefined });
 Object.defineProperty(HTMLMediaElement.prototype, 'load', { configurable: true, value: () => undefined });
 
+// Only the error-code constants are read; the codes follow the HTML spec.
+if (!('MediaError' in window)) {
+  vi.stubGlobal('MediaError', {
+    MEDIA_ERR_ABORTED: 1,
+    MEDIA_ERR_NETWORK: 2,
+    MEDIA_ERR_DECODE: 3,
+    MEDIA_ERR_SRC_NOT_SUPPORTED: 4,
+  });
+}
+
 if (!('ResizeObserver' in window)) {
   vi.stubGlobal('ResizeObserver', class {
     observe() {}

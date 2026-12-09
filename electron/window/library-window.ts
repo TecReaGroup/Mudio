@@ -23,6 +23,9 @@ export class LibraryWindow {
   private window: BrowserWindow | null = null;
   private pendingVideoId: string | null = null;
   private isAppQuitting = false;
+  private resolveFirstLoad: () => void = () => undefined;
+  /** Settles once the first library page has loaded; startup work that would compete with it waits for this. */
+  readonly firstLoad = new Promise<void>(resolve => { this.resolveFirstLoad = resolve; });
 
   constructor() {
     app.on('before-quit', () => { this.isAppQuitting = true; });
@@ -65,6 +68,7 @@ export class LibraryWindow {
   private createWindow(): BrowserWindow {
     log('info', 'Window', 'Open library window');
     const window = createAppWindow(LIBRARY_WINDOW_CHROME);
+    window.webContents.once('did-finish-load', () => this.resolveFirstLoad());
     window.on('close', event => {
       if (this.isAppQuitting) return;
       event.preventDefault();

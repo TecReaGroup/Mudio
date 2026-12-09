@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, parse, resolve, sep } from 'node:path';
 import {
   FOLDER_SCAN_MAX_DEPTH,
   SUPPORTED_VIDEO_EXTENSIONS,
@@ -18,8 +18,14 @@ import { fileNameTitle, readVideoMetadata } from './video-metadata';
 
 const LIBRARY_FILE_NAME = 'library.json';
 const THUMBNAIL_DIRECTORY_NAME = 'thumbnail';
-// Matches libuv's default thread pool: more parallel parses would only queue behind it.
-const METADATA_READ_CONCURRENCY = 4;
+// NOTE: File I/O on an unreachable network share blocks a libuv thread until the SMB connect times out (~25 s). Node has
+// only 4 such threads, and the main process reads every sandboxed window's preload through them: checking all files at
+// once stalled the library page for ~25 s at startup. Both limits leave part of the pool free for everything else.
+const METADATA_READ_CONCURRENCY = 2;
+const FILE_CHECK_CONCURRENCY = 1;
+const MISSING_FILE_ERROR_CODE = 'ENOENT';
+// What Windows reports for a file on an SMB share that is offline or cannot be reached.
+const UNREACHABLE_SHARE_ERROR_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH']);
 /**
  * 3: thumbnails prefer embedded cover art over a captured frame.
  * 2: titles come from embedded metadata. Version 1 titled every video by its file name.
@@ -104,18 +110,35 @@ async function collectVideoFiles(directory: string, remainingDepth: number): Pro
   return videoFiles;
 }
 
-/** Only a definite "does not exist" counts; permission or I/O errors keep the entry. */
-async function isFileGone(filePath: string): Promise<boolean> {
+/** The stat error code, or null when the file exists. */
+async function statErrorCode(filePath: string): Promise<string | null> {
   try {
     await stat(filePath);
-    return false;
+    return null;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+    return (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
   }
 }
 
+/**
+ * Videos whose file no longer exists or sits on a share that cannot be reached; permission and other I/O errors keep
+ * the entry. An offline share counts as gone: its videos cannot play, and keeping them made every startup wait on it.
+ */
 async function goneVideoIds(videos: VideoEntry[]): Promise<string[]> {
-  const goneFlags = await Promise.all(videos.map(video => isFileGone(video.filePath)));
+  // Every file behind a dead share waits out the same timeout, so the first failure settles the rest of that share.
+  // Safe without locking only because FILE_CHECK_CONCURRENCY checks one file at a time.
+  const unreachableRoots = new Set<string>();
+  const goneFlags = await mapConcurrently(videos, FILE_CHECK_CONCURRENCY, async video => {
+    const root = parse(video.filePath).root;
+    if (unreachableRoots.has(root)) return true;
+    const errorCode = await statErrorCode(video.filePath);
+    if (errorCode !== null && UNREACHABLE_SHARE_ERROR_CODES.has(errorCode)) {
+      log('warn', 'Library', `Share ${root} unreachable (${errorCode}), dropping its videos`);
+      unreachableRoots.add(root);
+      return true;
+    }
+    return errorCode === MISSING_FILE_ERROR_CODE;
+  });
   return videos.filter((_video, index) => goneFlags[index]).map(video => video.id);
 }
 
@@ -273,12 +296,14 @@ export class VideoLibrary {
     log('info', 'Library', `Rescanned ${this.folders.length} library folders: ${matched.length} videos found, ${goneIds.length} missing removed`);
   }
 
-  /** Recent may hold videos outside every library folder (opened directly), which the folder rescan never checks. */
-  async dropMissingRecent(): Promise<void> {
-    const goneIds = await goneVideoIds(this.recentIds.flatMap(videoId => this.videos.get(videoId) ?? []));
+  /** Videos opened directly, outside every library folder, which the folder rescan never checks. */
+  async dropMissingOutsideFolders(): Promise<void> {
+    const candidates = [...this.videos.values()]
+      .filter(video => !this.folders.some(folder => isInsideFolder(folder.path, video.filePath)));
+    const goneIds = await goneVideoIds(candidates);
     if (goneIds.length === 0) return;
     await this.dropVideos(goneIds);
-    log('info', 'Library', `Removed ${goneIds.length} missing videos found in Recent`);
+    log('info', 'Library', `Removed ${goneIds.length} missing videos outside library folders`);
     await this.commit();
   }
 
