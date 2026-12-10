@@ -32,7 +32,7 @@ export function LibraryFolderSetting() {
 
   const rescanFolders = () => {
     setIsRescanning(true);
-    mudio.libraryFolder.rescan()
+    mudio.library.sync()
       .catch(error => log('error', 'LibraryFolder', `Rescan failed: ${describeError(error)}`))
       .finally(() => setIsRescanning(false));
   };

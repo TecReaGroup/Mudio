@@ -118,12 +118,12 @@ export const IPC_CHANNEL = {
   libraryRemoveFromRecent: 'library:remove-from-recent',
   libraryRecordPlayback: 'library:record-playback',
   libraryAttachPoster: 'library:attach-poster',
+  librarySync: 'library:sync',
   mediaKeyframeTimes: 'media:keyframe-times',
   libraryChanged: 'library:changed',
   libraryFolderPickAndAdd: 'library-folder:pick-and-add',
   libraryFolderRemove: 'library-folder:remove',
   libraryFolderEditPlaylists: 'library-folder:edit-playlists',
-  libraryFolderRescan: 'library-folder:rescan',
   settingLoad: 'setting:load',
   settingSave: 'setting:save',
   settingChanged: 'setting:changed',
@@ -160,6 +160,8 @@ export interface MudioApi {
     removeFromRecent(videoId: string): Promise<void>;
     recordPlayback(videoId: string, positionSec: number): Promise<void>;
     attachPoster(videoId: string, jpegBytes: Uint8Array, durationSec: number | null): Promise<void>;
+    /** Removes every video whose file cannot be read, then imports new files from the library folders. */
+    sync(): Promise<void>;
     onChanged(listener: (snapshot: LibrarySnapshot) => void): Unsubscribe;
   };
   /** Folders the library keeps in sync with: scanned on startup and on demand. */
@@ -171,7 +173,6 @@ export interface MudioApi {
     remove(folderPath: string): Promise<void>;
     /** Sets exactly which playlists hold every video under the folder; titles no playlist has yet create one. */
     editPlaylists(folderPath: string, playlistTitles: string[]): Promise<void>;
-    rescan(): Promise<void>;
   };
   media: {
     /** Ascending keyframe times in seconds from the container index; empty when the file has none to offer. */

@@ -23,9 +23,10 @@ const THUMBNAIL_DIRECTORY_NAME = 'thumbnail';
 // once stalled the library page for ~25 s at startup. Both limits leave part of the pool free for everything else.
 const METADATA_READ_CONCURRENCY = 2;
 const FILE_CHECK_CONCURRENCY = 1;
-const MISSING_FILE_ERROR_CODE = 'ENOENT';
 // What Windows reports for a file on an SMB share that is offline or cannot be reached.
 const UNREACHABLE_SHARE_ERROR_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH']);
+// Resource exhaustion says nothing about the file; dropping a video over it would lose the library entry for nothing.
+const TRANSIENT_ERROR_CODES = new Set(['EMFILE', 'ENFILE', 'EBUSY', 'EAGAIN']);
 /**
  * 3: thumbnails prefer embedded cover art over a captured frame.
  * 2: titles come from embedded metadata. Version 1 titled every video by its file name.
@@ -110,34 +111,40 @@ async function collectVideoFiles(directory: string, remainingDepth: number): Pro
   return videoFiles;
 }
 
-/** The stat error code, or null when the file exists. */
-async function statErrorCode(filePath: string): Promise<string | null> {
+/**
+ * Any file that cannot be read counts as gone (missing, unreachable share, no permission): its video cannot play,
+ * and keeping it would only show a broken entry. A share that comes back is re-imported by the next folder scan.
+ */
+type FileState = 'readable' | 'gone' | 'share-unreachable' | 'busy';
+
+async function probeFile(filePath: string): Promise<FileState> {
   try {
     await stat(filePath);
-    return null;
+    return 'readable';
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+    const errorCode = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN';
+    if (UNREACHABLE_SHARE_ERROR_CODES.has(errorCode)) return 'share-unreachable';
+    return TRANSIENT_ERROR_CODES.has(errorCode) ? 'busy' : 'gone';
   }
 }
 
-/**
- * Videos whose file no longer exists or sits on a share that cannot be reached; permission and other I/O errors keep
- * the entry. An offline share counts as gone: its videos cannot play, and keeping them made every startup wait on it.
- */
+function pathRoot(filePath: string): string {
+  return normalizePathCase(parse(filePath).root);
+}
+
 async function goneVideoIds(videos: VideoEntry[]): Promise<string[]> {
   // Every file behind a dead share waits out the same timeout, so the first failure settles the rest of that share.
   // Safe without locking only because FILE_CHECK_CONCURRENCY checks one file at a time.
   const unreachableRoots = new Set<string>();
   const goneFlags = await mapConcurrently(videos, FILE_CHECK_CONCURRENCY, async video => {
-    const root = parse(video.filePath).root;
+    const root = pathRoot(video.filePath);
     if (unreachableRoots.has(root)) return true;
-    const errorCode = await statErrorCode(video.filePath);
-    if (errorCode !== null && UNREACHABLE_SHARE_ERROR_CODES.has(errorCode)) {
-      log('warn', 'Library', `Share ${root} unreachable (${errorCode}), dropping its videos`);
+    const fileState = await probeFile(video.filePath);
+    if (fileState === 'share-unreachable') {
+      log('warn', 'Library', `Share ${root} unreachable, dropping its videos`);
       unreachableRoots.add(root);
-      return true;
     }
-    return errorCode === MISSING_FILE_ERROR_CODE;
+    return fileState === 'gone' || fileState === 'share-unreachable';
   });
   return videos.filter((_video, index) => goneFlags[index]).map(video => video.id);
 }
@@ -186,6 +193,9 @@ async function expandToVideoFiles(inputPath: string): Promise<string[]> {
 }
 
 export class VideoLibrary {
+  private runningSync: Promise<void> | null = null;
+  private queuedSync: Promise<void> | null = null;
+
   private constructor(
     private readonly document: JsonFile<LibraryDocument>,
     private readonly thumbnailDirectory: string,
@@ -281,30 +291,42 @@ export class VideoLibrary {
     await this.commit();
   }
 
-  /** Syncs the library with its folders: drops videos whose files are gone, then imports new ones. */
-  async rescanFolders(): Promise<void> {
-    if (this.folders.length === 0) return;
-    const candidates = [...this.videos.values()]
-      .filter(video => this.folders.some(folder => isInsideFolder(folder.path, video.filePath)));
-    const goneIds = await goneVideoIds(candidates);
-    if (goneIds.length > 0) {
-      await this.dropVideos(goneIds);
-      await this.commit();
+  /**
+   * Drops every video whose file is gone, in folders or opened directly, then imports new files from the folders.
+   * A call during a run queues one more run after it: the disk may have changed since the running one looked
+   * (e.g. a share that went offline is back), while any number of calls meanwhile share that single follow-up.
+   */
+  sync(): Promise<void> {
+    if (!this.runningSync) {
+      this.runningSync = this.syncWithDisk().finally(() => { this.runningSync = null; });
+      return this.runningSync;
     }
-
-    const matched = await this.importPaths(this.folders.map(folder => folder.path));
-    log('info', 'Library', `Rescanned ${this.folders.length} library folders: ${matched.length} videos found, ${goneIds.length} missing removed`);
+    this.queuedSync ??= this.runningSync.catch(() => undefined).then(() => {
+      this.queuedSync = null;
+      return this.sync();
+    });
+    return this.queuedSync;
   }
 
-  /** Videos opened directly, outside every library folder, which the folder rescan never checks. */
-  async dropMissingOutsideFolders(): Promise<void> {
-    const candidates = [...this.videos.values()]
-      .filter(video => !this.folders.some(folder => isInsideFolder(folder.path, video.filePath)));
-    const goneIds = await goneVideoIds(candidates);
-    if (goneIds.length === 0) return;
+  /**
+   * Checks the video's file right before it is read; a gone file drops the video, an unreachable share every video
+   * on it, so a broken entry disappears the moment it is used instead of waiting for the next sync.
+   * @returns Whether the video is no longer in the library.
+   */
+  async dropIfFileGone(videoId: string): Promise<boolean> {
+    const video = this.videos.get(videoId);
+    if (!video) return true;
+    const fileState = await probeFile(video.filePath);
+    if (fileState === 'readable' || fileState === 'busy') return false;
+
+    const root = pathRoot(video.filePath);
+    const goneIds = fileState === 'share-unreachable'
+      ? this.list().filter(entry => pathRoot(entry.filePath) === root).map(entry => entry.id)
+      : [videoId];
     await this.dropVideos(goneIds);
-    log('info', 'Library', `Removed ${goneIds.length} missing videos outside library folders`);
+    log('warn', 'Library', `File of video ${videoId} is ${fileState}, removed ${goneIds.length} videos`);
     await this.commit();
+    return true;
   }
 
   thumbnailPath(videoId: string): string {
@@ -395,6 +417,16 @@ export class VideoLibrary {
     await writeFile(this.thumbnailPath(videoId), jpegBytes);
     this.videos.set(videoId, { ...video, hasThumbnail: true, durationSec: durationSec ?? video.durationSec });
     await this.commit();
+  }
+
+  private async syncWithDisk(): Promise<void> {
+    const goneIds = await goneVideoIds(this.list());
+    if (goneIds.length > 0) {
+      await this.dropVideos(goneIds);
+      await this.commit();
+    }
+    const matched = this.folders.length > 0 ? await this.importPaths(this.folders.map(folder => folder.path)) : [];
+    log('info', 'Library', `Synced with disk: ${goneIds.length} gone videos removed, ${matched.length} videos found in ${this.folders.length} folders`);
   }
 
   /** Restores the folder invariant without publishing; callers commit once afterwards. */

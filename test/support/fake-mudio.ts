@@ -44,13 +44,13 @@ function createFakeApi(options: FakeMudioOptions) {
       removeFromRecent: vi.fn<MudioApi['library']['removeFromRecent']>(async () => undefined),
       recordPlayback: vi.fn<MudioApi['library']['recordPlayback']>(async () => undefined),
       attachPoster: vi.fn<MudioApi['library']['attachPoster']>(async () => undefined),
+      sync: vi.fn<MudioApi['library']['sync']>(async () => undefined),
       onChanged: vi.fn<MudioApi['library']['onChanged']>(listener => subscribe(libraryListeners, listener)),
     },
     libraryFolder: {
       pickAndAdd: vi.fn<MudioApi['libraryFolder']['pickAndAdd']>(async () => undefined),
       remove: vi.fn<MudioApi['libraryFolder']['remove']>(async () => undefined),
       editPlaylists: vi.fn<MudioApi['libraryFolder']['editPlaylists']>(async () => undefined),
-      rescan: vi.fn<MudioApi['libraryFolder']['rescan']>(async () => undefined),
     },
     media: {
       keyframeTimes: vi.fn<MudioApi['media']['keyframeTimes']>(async () => []),

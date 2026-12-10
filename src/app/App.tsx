@@ -8,6 +8,7 @@ import { useMessage } from '../feature/setting/use-message';
 import { buildRecentQueue, type LibrarySection } from '../feature/library/library-section';
 import type { PlaybackRequest, Playlist } from '../shared/contract/mudio-contract';
 import { HomePage } from '../page/home/home-page';
+import { useNetworkResync } from '../feature/library/use-network-resync';
 import { usePosterBackfill } from '../feature/library/use-poster-backfill';
 import { SettingPage } from '../page/setting/setting-page';
 import { mudio } from '../shared/api/mudio';
@@ -34,6 +35,7 @@ function AppShell() {
 
   // Main window only: the player window shares the library and would capture the same posters twice.
   usePosterBackfill(videos);
+  useNetworkResync();
 
   // Read at click time, so the callbacks stay stable and memoized cards survive every library push.
   const latestRecentVideos = useRef(recentVideos);

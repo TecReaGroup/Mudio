@@ -88,6 +88,10 @@ export function handleMediaProtocol(library: VideoLibrary): void {
   protocol.handle(MEDIA_SCHEME, async request => {
     const { host, pathname, searchParams } = new URL(request.url);
     const video = library.find(pathname.slice(1));
+    // Thumbnails live in app data; every other host reads the video file itself.
+    if (video && host !== MEDIA_HOST.thumbnail && await library.dropIfFileGone(video.id)) {
+      return new Response(null, { status: 404 });
+    }
     if (video && host === MEDIA_HOST.transcode) return serveTranscode(video.filePath, Number(searchParams.get('start') ?? 0));
     if (video && host === MEDIA_HOST.firstFrame) return serveFirstFrame(video.filePath);
     const filePath = host === MEDIA_HOST.video ? video?.filePath

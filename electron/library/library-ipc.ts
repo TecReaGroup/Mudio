@@ -42,7 +42,7 @@ export function registerLibraryIpc(library: VideoLibrary, settingStore: SettingS
   ipcMain.handle(IPC_CHANNEL.libraryFolderEditPlaylists, (_event, folderPath: unknown, playlistTitles: unknown) =>
     library.editFolderPlaylists(expectString(folderPath, 'folderPath'), parsePlaylistTitles(playlistTitles)));
 
-  ipcMain.handle(IPC_CHANNEL.libraryFolderRescan, () => library.rescanFolders());
+  ipcMain.handle(IPC_CHANNEL.librarySync, () => library.sync());
 
   ipcMain.handle(IPC_CHANNEL.libraryImportPaths, (_event, paths: unknown) =>
     library.importPaths(expectStringArray(paths, 'paths')));

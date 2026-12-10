@@ -194,7 +194,7 @@ describe('VideoLibrary', () => {
       // The edit asks to leave Holiday, but the folder holds the video there.
       await library.editVideo(a.id, { title: a.title, playlistTitles: [] });
       await writeFakeVideo(videoPath('c.mp4'));
-      await library.rescanFolders();
+      await library.sync();
 
       const snapshot = library.snapshot();
       expect(playlistByTitle(snapshot, 'Holiday')?.videoIds).toHaveLength(3);
@@ -246,7 +246,7 @@ describe('VideoLibrary', () => {
       await library.editVideo(gone.id, { title: 'gone', playlistTitles: ['Trip'] });
 
       await rm(goneFile);
-      await library.rescanFolders();
+      await library.sync();
 
       const snapshot = library.snapshot();
       expect(titlesOf(snapshot.videos)).toEqual(['kept']);

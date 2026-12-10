@@ -21,6 +21,7 @@ const mudioApi: MudioApi = {
     recordPlayback: (videoId, positionSec) => ipcRenderer.invoke(IPC_CHANNEL.libraryRecordPlayback, videoId, positionSec),
     attachPoster: (videoId, jpegBytes, durationSec) =>
       ipcRenderer.invoke(IPC_CHANNEL.libraryAttachPoster, videoId, jpegBytes, durationSec),
+    sync: () => ipcRenderer.invoke(IPC_CHANNEL.librarySync),
     onChanged: listener => subscribe(IPC_CHANNEL.libraryChanged, listener),
   },
   libraryFolder: {
@@ -28,7 +29,6 @@ const mudioApi: MudioApi = {
     remove: folderPath => ipcRenderer.invoke(IPC_CHANNEL.libraryFolderRemove, folderPath),
     editPlaylists: (folderPath, playlistTitles) =>
       ipcRenderer.invoke(IPC_CHANNEL.libraryFolderEditPlaylists, folderPath, playlistTitles),
-    rescan: () => ipcRenderer.invoke(IPC_CHANNEL.libraryFolderRescan),
   },
   media: {
     keyframeTimes: videoId => ipcRenderer.invoke(IPC_CHANNEL.mediaKeyframeTimes, videoId),

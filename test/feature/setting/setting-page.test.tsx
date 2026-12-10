@@ -118,7 +118,7 @@ describe('library folder setting', () => {
 
     await user.click(screen.getByRole('button', { name: 'Rescan' }));
 
-    expect(fake.api.libraryFolder.rescan).toHaveBeenCalledOnce();
+    expect(fake.api.library.sync).toHaveBeenCalledOnce();
   });
 
   it('asks before removing a folder, with Cancel focused so Enter cannot remove by accident', async () => {

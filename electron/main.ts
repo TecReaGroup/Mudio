@@ -75,10 +75,8 @@ function startApp(): void {
       // A video opened at launch has already started the library, hidden behind the player.
       if (!libraryWindow.isOpen()) libraryWindow.present();
       // In the background: new videos stream into the open window instead of delaying it.
-      library.rescanFolders()
-        .catch(error => log('error', 'Library', `Startup folder rescan failed: ${describeError(error)}`));
-      library.dropMissingOutsideFolders()
-        .catch(error => log('error', 'Library', `Startup missing-file check failed: ${describeError(error)}`));
+      library.sync()
+        .catch(error => log('error', 'Library', `Startup library sync failed: ${describeError(error)}`));
       app.on('activate', () => {
         // Opacity too: the closed tray menu stays shown, just fully transparent.
         const isAnyWindowSeen = BrowserWindow.getAllWindows().some(window => window.isVisible() && window.getOpacity() > 0);
